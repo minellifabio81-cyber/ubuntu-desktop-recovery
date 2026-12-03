@@ -1,7 +1,7 @@
 import os,re,subprocess
 from pathlib import Path
 import pytest
-CAND=Path(os.environ.get("TOOLKIT_UNDER_TEST",str(Path(__file__).resolve().parents[1]/"ubuntu-desktop-recovery-v0.3.8-rc5.sh")))
+CAND=Path(os.environ.get("TOOLKIT_UNDER_TEST",str(Path(__file__).resolve().parents[1]/"ubuntu-desktop-recovery-v0.3.8-rc6.sh")))
 def extract(path):
  out=[]; collecting=False
  for line in path.read_text().splitlines():
