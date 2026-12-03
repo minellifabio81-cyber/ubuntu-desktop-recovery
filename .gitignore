@@ -1,0 +1,14 @@
+*.log
+*.tar.gz
+*.qcow2
+*.img
+*.vmdk
+*.zip
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+.DS_Store
+backups/
+.pytest_cache/

@@ -1,0 +1,69 @@
+{
+  "scope": "Installer helpers only; isolated temporary prefixes and an unprivileged account.",
+  "passed": 14,
+  "tests": [
+    {
+      "test": "root install rejected",
+      "status": "passed"
+    },
+    {
+      "test": "root uninstall rejected",
+      "status": "passed"
+    },
+    {
+      "test": "non-root install",
+      "status": "passed"
+    },
+    {
+      "test": "idempotent install",
+      "status": "passed"
+    },
+    {
+      "test": "installed help",
+      "status": "passed"
+    },
+    {
+      "test": "conflicting install preserves file",
+      "status": "passed"
+    },
+    {
+      "test": "conflicting uninstall preserves file",
+      "status": "passed"
+    },
+    {
+      "test": "symlink install rejected",
+      "status": "passed"
+    },
+    {
+      "test": "symlink uninstall rejected",
+      "status": "passed"
+    },
+    {
+      "test": "reinstall after removal",
+      "status": "passed"
+    },
+    {
+      "test": "uninstall exact copy",
+      "status": "passed"
+    },
+    {
+      "test": "uninstall absent copy",
+      "status": "passed"
+    },
+    {
+      "test": "relative prefix rejected",
+      "status": "passed"
+    },
+    {
+      "test": "corrupt source rejected",
+      "status": "passed"
+    }
+  ],
+  "date": "2026-10-27",
+  "guest_kernel": "7.0.0-38-generic",
+  "guest_architecture": "x86_64",
+  "helper_sha256": {
+    "install.sh": "e8b123a7f3d8092ca13d0f6e707d82fe2943acc10d1c76e036955f1c76747ecb",
+    "uninstall.sh": "1f17cb2e89da52dd0c0ae233e61527dd8b1f4638ca19d9772f5bd31ae8cd121b"
+  }
+}
