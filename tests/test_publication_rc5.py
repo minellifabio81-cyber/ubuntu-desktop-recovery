@@ -5,7 +5,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(os.environ.get(
-    "TOOLKIT_UNDER_TEST", ROOT / "ubuntu-desktop-recovery-v0.3.8-rc5.sh"
+    "TOOLKIT_UNDER_TEST", ROOT / "ubuntu-desktop-recovery-v0.3.8-rc6.sh"
 ))
 
 

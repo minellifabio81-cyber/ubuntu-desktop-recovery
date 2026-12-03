@@ -24,7 +24,7 @@ set -u
 set -o pipefail
 
 
-SCRIPT_VERSION="0.3.8-rc5"
+SCRIPT_VERSION="0.3.8-rc6"
 # v0.2.4: input post-operazione validato; B/INVIO=indietro, M=menu principale, 0=uscita.
 # v0.2.5: hotfix rollback con set -u: inizializzazione sicura di dir/manifest.
 # v0.2.6: rollback sicuro su manifest vuoto/dry-run e messaggi snapshot/rollback coerenti.
@@ -292,18 +292,54 @@ action_cancel() {
 
 
 track_action() {
-  local label="$1" rc=0 errors_before=$((ERROR_COUNT + CRITICAL_COUNT))
+  # Bash rende queste variabili locali visibili anche al gestore dei segnali.
+  local action_label="$1" action_start_changes="$CHANGE_COUNT"
+  local action_errors_before=$((ERROR_COUNT + CRITICAL_COUNT))
+  local action_mutator_running=0 action_mutator_failed=0 rc=0
   shift
   "$@" || rc=$?
-  if (( ERROR_COUNT + CRITICAL_COUNT > errors_before )); then
+  record_action_result "$rc"
+}
+
+
+record_action_result() {
+  local rc="$1" changes=0 status
+  if (( ! DRY_RUN )); then changes=$((CHANGE_COUNT - action_start_changes)); fi
+  if (( ERROR_COUNT + CRITICAL_COUNT > action_errors_before )); then
     (( rc == 0 || rc == 125 )) && rc=1
   fi
   case "$rc" in
-    0) OP_SUCCESS_COUNT=$((OP_SUCCESS_COUNT+1)); info "SUCCESS: $label." ;;
-    125) OP_CANCEL_COUNT=$((OP_CANCEL_COUNT+1)); info "CANCELLED: $label (annullato dall'utente)." ;;
-    *) OP_FAILURE_COUNT=$((OP_FAILURE_COUNT+1)); err "FAILED: $label (exit=$rc)." ;;
+    0)
+      status=SUCCESS
+      OP_SUCCESS_COUNT=$((OP_SUCCESS_COUNT+1))
+      info "SUCCESS: $action_label."
+      ;;
+    125)
+      if (( changes > 0 )); then
+        status=PARTIAL
+        OP_PARTIAL_COUNT=$((OP_PARTIAL_COUNT+1))
+        warn "PARTIAL: $action_label incompleto. Interrotto dopo $changes modifiche registrate nell'operazione."
+        rc=1
+      else
+        status=CANCELLED
+        OP_CANCEL_COUNT=$((OP_CANCEL_COUNT+1))
+        info "CANCELLED: $action_label (annullato prima di modificare il sistema)."
+      fi
+      ;;
+    *)
+      status=FAILED
+      OP_FAILURE_COUNT=$((OP_FAILURE_COUNT+1))
+      err "FAILED: $action_label (exit=$rc)."
+      if (( changes > 0 )); then
+        OP_FAILURE_CHANGED_COUNT=$((OP_FAILURE_CHANGED_COUNT+1))
+        warn "Esecuzione incompleta: $action_label ha registrato $changes modifiche prima dell'errore."
+      elif (( ! DRY_RUN && (action_mutator_failed || action_mutator_running) )); then
+        OP_FAILURE_UNCERTAIN_COUNT=$((OP_FAILURE_UNCERTAIN_COUNT+1))
+        warn "Esecuzione incompleta: possibili modifiche di $action_label da verificare nei log e sul sistema."
+      fi
+      ;;
   esac
-  log_debug "[ACTION] exit=$rc $label"
+  log_debug "[ACTION] status=$status exit=$rc changes=$changes $action_label"
   return "$rc"
 }
 
@@ -453,6 +489,10 @@ ERROR_COUNT=0
 OP_FAILURE_COUNT=0
 OP_CANCEL_COUNT=0
 OP_SUCCESS_COUNT=0
+OP_PARTIAL_COUNT=0
+OP_FAILURE_CHANGED_COUNT=0
+OP_FAILURE_UNCERTAIN_COUNT=0
+EXIT_PARTIAL_SIGNAL=0
 DIAG_WARN_COUNT=0
 DIAG_ERROR_COUNT=0
 DIAG_CRITICAL_COUNT=0
@@ -462,6 +502,7 @@ REBOOT_REQUIRED=0
 BASE_REPAIR_DONE=0
 APT_REFRESH_DONE=0
 APT_ALLOW_REMOVALS=0
+APT_PLAN_HAS_CHANGES=0
 LOW_SPACE_APT_APPROVED=0
 LOW_SPACE_APT_DENIED=0
 RELOGIN_REQUIRED=0
@@ -503,7 +544,7 @@ command_changes_system() {
 
 
 run_cmd() {
-  local cmd rc start end duration
+  local cmd rc start end duration mutates=0
   cmd="$(quote_cmd "$@")"
   log_debug "[COMMAND] $cmd"
   if (( DRY_RUN )); then
@@ -511,14 +552,20 @@ run_cmd() {
     log_debug "[RESULT] simulated=true exit=0 duration_ms=0 command=$cmd"
     return 0
   fi
+  if command_changes_system "$@"; then mutates=1; fi
   start="$(date +%s%3N)"
+  [[ -z "${action_label:-}" ]] || action_mutator_running=$mutates
   "$@" > >(tee -a "$DEBUG_LOG") 2> >(tee -a "$DEBUG_LOG" >&2)
   rc=$?
+  if (( rc == 0 && mutates )); then CHANGE_COUNT=$((CHANGE_COUNT+1)); fi
+  if [[ -n "${action_label:-}" ]]; then
+    if (( rc != 0 && mutates )); then action_mutator_failed=1; fi
+    action_mutator_running=0
+  fi
   end="$(date +%s%3N)"
   duration=$((end-start))
   log_debug "[RESULT] exit=$rc duration_ms=$duration command=$cmd"
-  if (( rc == 0 )) && command_changes_system "$@"; then
-    CHANGE_COUNT=$((CHANGE_COUNT+1))
+  if (( rc == 0 && mutates )); then
     log_change "COMMAND OK: $cmd"
   elif (( rc != 0 )); then
     say "${C_RED}[COMANDO FALLITO]${C_RESET} exit=$rc: $cmd"
@@ -540,6 +587,7 @@ run_interactive() {
   [[ $- == *x* ]] && had_xtrace=1
   (( had_xtrace )) && set +x
   start="$(date +%s%3N)"
+  [[ -z "${action_label:-}" ]] || action_mutator_running=1
   if [[ -n "$TTY_DEVICE" ]]; then
     "$@" <"$TTY_DEVICE" >"$TTY_DEVICE" 2>"$TTY_DEVICE"
     rc=$?
@@ -549,12 +597,16 @@ run_interactive() {
     "$@"
     rc=$?
   fi
+  if (( rc == 0 )); then CHANGE_COUNT=$((CHANGE_COUNT+1)); fi
+  if [[ -n "${action_label:-}" ]]; then
+    if (( rc != 0 )); then action_mutator_failed=1; fi
+    action_mutator_running=0
+  fi
   end="$(date +%s%3N)"
   duration=$((end-start))
   (( had_xtrace )) && set -x
   log_debug "[INTERACTIVE RESULT] exit=$rc duration_ms=$duration command=$cmd"
   if (( rc == 0 )); then
-    CHANGE_COUNT=$((CHANGE_COUNT+1))
     log_change "INTERACTIVE COMMAND OK: $cmd (input TTY non registrato)"
   fi
   (( rc == 125 )) && rc=1
@@ -751,12 +803,14 @@ refresh_apt_indices_if_needed() {
 apt_guard_removals() {
   local tmp rc
   APT_ALLOW_REMOVALS=0
+  APT_PLAN_HAS_CHANGES=0
   tmp="$(mktemp)" || { err "Impossibile creare file temporaneo per la simulazione APT."; return 1; }
   LC_ALL=C apt-get -s "$@" >"$tmp" 2>&1; rc=$?
   if (( rc != 0 )); then
     warn "Simulazione APT fallita (exit=$rc): non eseguo l'operazione reale alla cieca."
     tail -n 20 "$tmp"; rm -f -- "$tmp"; return 1
   fi
+  if grep -Eq '^(Inst|Conf|Remv)[[:space:]]' "$tmp"; then APT_PLAN_HAS_CHANGES=1; fi
   if grep -Eq '^Remv[[:space:]]' "$tmp"; then
     warn "APT propone rimozioni come effetto collaterale:"
     grep -E '^Remv[[:space:]]' "$tmp" | head -40
@@ -2086,6 +2140,8 @@ repair_packages_base() {
       grep -E '^[0-9]+ .*' "$tmp" | tail -3 || true
       if grep -Eq '^Remv[[:space:]]' "$tmp"; then warn "La simulazione propone RIMOZIONI: in modalità reale richiederebbero conferma esplicita."; grep -E '^Remv[[:space:]]' "$tmp" | head -40; fi
     else warn "apt -f simulato ha restituito exit=$rc."; tail -20 "$tmp"; fi
+    # Un exit 125 di APT è un errore tecnico, anche in simulazione.
+    (( rc == 125 )) && rc=1
     rm -f "$tmp"; (( rc == 0 )) && BASE_REPAIR_DONE=1; return "$rc"
   fi
 
@@ -2098,9 +2154,16 @@ repair_packages_base() {
   package_space_guard || return $?
   remount_rw_if_needed || return 1
   warn "Le modifiche del gestore pacchetti non sono completamente annullabili dal rollback file del toolkit."
-  run_cmd dpkg --configure -a || incomplete=1
-  apt_guard_removals -f install || { local guard_rc=$?; warn "apt -f non eseguito: simulazione non sicura o rimozioni non autorizzate."; return "$guard_rc"; }
-  if ! run_apt_guarded -f install -y; then
+  if [[ -n "$audit" ]]; then run_cmd dpkg --configure -a || incomplete=1; fi
+  apt_guard_removals -f install || {
+    local guard_rc=$?
+    warn "apt -f non eseguito: simulazione non sicura o rimozioni non autorizzate."
+    (( ! incomplete )) || return 1
+    return "$guard_rc"
+  }
+  # Una simulazione già coerente non richiede un apt -f reale a vuoto.
+  # Evita di contare come modifica una riparazione che non aveva nulla da fare.
+  if (( APT_PLAN_HAS_CHANGES || incomplete )) && ! run_apt_guarded -f install -y; then
     incomplete=1
     if network_ok; then
       warn "apt -f non è riuscito con gli indici correnti: provo un solo apt-get update e ritento."
@@ -2109,10 +2172,12 @@ repair_packages_base() {
         # Ricontrolla SEMPRE il piano dopo il refresh: può cambiare sia il
         # resolver sia l'insieme di eventuali rimozioni.
         if apt_guard_removals -f install; then
-          run_apt_guarded -f install -y && incomplete=0
+          if (( ! APT_PLAN_HAS_CHANGES )) || run_apt_guarded -f install -y; then incomplete=0; fi
         else
           local guard_rc=$?
-          (( guard_rc == 125 )) && return "$guard_rc"
+          # Il primo tentativo reale è già fallito: il rifiuto del secondo
+          # tentativo non deve nascondere l'errore tecnico di APT.
+          (( guard_rc == 125 )) && return 1
           warn "Secondo tentativo apt -f annullato: simulazione non sicura o rimozioni non autorizzate."
         fi
       fi
@@ -4204,7 +4269,8 @@ restore_user_session_path() {
   else
     runuser -u "$TARGET_USER" -g "$TARGET_GROUP" -- bash -o pipefail -c "$program" ubuntu-recovery "$helpers" "$path" "$state" "$expected" "" "$TARGET_HOME" || rc=$?
   fi
-  (( rc == 0 )) || return "$rc"
+  # Lo stato proviene da tar/runuser, non da una conferma del toolkit.
+  (( rc == 0 )) || return 1
   CHANGE_COUNT=$((CHANGE_COUNT+1)); log_change "ROLLBACK: $path ($state)"
 }
 
@@ -4665,7 +4731,7 @@ logs_menu() {
 
 
 recommended_repair() {
-  local a plan=()
+  local a rc plan=()
   analyze_system 1
   for a in "${RECOMMEND_ACTIONS[@]:-}"; do
     case "$a" in
@@ -4684,16 +4750,21 @@ recommended_repair() {
   warn "Verranno eseguite SOLO le azioni motivate dalla diagnosi; le operazioni distruttive restano confermate singolarmente."
   confirm "Eseguire il piano consigliato?" "N" || { action_cancel; return $?; }
   for a in "${RECOMMEND_ACTIONS[@]:-}"; do
+    rc=0
     case "$a" in
-      packages) repair_packages_base 0 || return $? ;;
-      pam) repair_pam_login || return $? ;;
-      ubuntu) repair_ubuntu_desktop 1 || return $? ;;
-      dm) repair_current_dm || return $? ;;
-      gpu) repair_radeon_forcing || return $? ;;
-      fstab) repair_fstab_external || return $? ;;
-      boot) ensure_graphical_target || return $? ;;
-      logrotate) repair_logrotate_cloud_init_duplicate || return $? ;;
+      packages) repair_packages_base 0 || rc=$? ;;
+      pam) repair_pam_login || rc=$? ;;
+      ubuntu) repair_ubuntu_desktop 1 || rc=$? ;;
+      dm) repair_current_dm || rc=$? ;;
+      gpu) repair_radeon_forcing || rc=$? ;;
+      fstab) repair_fstab_external || rc=$? ;;
+      boot) ensure_graphical_target || rc=$? ;;
+      logrotate) repair_logrotate_cloud_init_duplicate || rc=$? ;;
     esac
+    if (( rc != 0 )); then
+      log_debug "[RECOMMENDED PLAN] stopped_at=$a exit=$rc"
+      return "$rc"
+    fi
   done
   action_ok "Piano consigliato completato." "Piano consigliato simulato."
 }
@@ -4816,6 +4887,9 @@ write_summary() {
     echo "SUCCESS: $OP_SUCCESS_COUNT"
     echo "CANCELLED: $OP_CANCEL_COUNT"
     echo "FAILED: $OP_FAILURE_COUNT"
+    echo "PARTIAL: $OP_PARTIAL_COUNT"
+    echo "FAILED con modifiche registrate: $OP_FAILURE_CHANGED_COUNT"
+    echo "FAILED con possibili modifiche da verificare: $OP_FAILURE_UNCERTAIN_COUNT"
     echo "Errori diagnostici mostrati: $DIAG_ERROR_COUNT"
     echo "Critici operativi emessi: $CRITICAL_COUNT"
     echo "Critici diagnostici mostrati: $DIAG_CRITICAL_COUNT"
@@ -4831,24 +4905,49 @@ write_summary() {
 
 
 on_exit() {
-local original_rc=$? effective_rc verdict
+  local original_rc=$? effective_rc verdict=SUCCESS
   [[ $- == *x* ]] && set +x
   effective_rc=$original_rc
-  if (( effective_rc == 0 && (ERROR_COUNT > 0 || CRITICAL_COUNT > 0 || OP_FAILURE_COUNT > 0) )); then
-    effective_rc=1
+  if (( ERROR_COUNT > 0 || CRITICAL_COUNT > 0 || OP_FAILURE_COUNT > 0 || (original_rc != 0 && ! EXIT_PARTIAL_SIGNAL) )); then
+    verdict=FAILED
+  elif (( OP_PARTIAL_COUNT > 0 )); then
+    verdict=PARTIAL
+  elif (( OP_CANCEL_COUNT > 0 && OP_SUCCESS_COUNT == 0 )); then
+    verdict=CANCELLED
   fi
-  verdict=SUCCESS
-  if (( effective_rc != 0 )); then verdict=FAILED
-  elif (( OP_CANCEL_COUNT > 0 && OP_SUCCESS_COUNT == 0 )); then verdict=CANCELLED; fi
+  if (( effective_rc == 0 )) && [[ "$verdict" == FAILED || "$verdict" == PARTIAL ]]; then effective_rc=1; fi
   write_summary "$verdict (exit=$effective_rc)"
-  log_debug "[EXIT] original=$original_rc effective=$effective_rc"
+  info "Esito sessione: $verdict (exit=$effective_rc)."
+  log_debug "[EXIT] status=$verdict original=$original_rc effective=$effective_rc"
   if (( effective_rc != original_rc )); then exit "$effective_rc"; fi
 }
 
 
+on_interrupt() {
+  local signal="$1" signal_rc="$2" rc partial_before="$OP_PARTIAL_COUNT"
+  trap '' INT TERM
+  log_debug "[SIGNAL] $signal alla riga $3"
+  if [[ -n "${action_label:-}" ]]; then
+    if (( ! DRY_RUN && CHANGE_COUNT > action_start_changes )); then
+      record_action_result 125
+      if (( OP_PARTIAL_COUNT > partial_before )); then EXIT_PARTIAL_SIGNAL=1; fi
+    elif [[ "$signal" == INT ]] && (( ${WAITING_FOR_INPUT:-0} && ! action_mutator_running )); then
+      record_action_result 125; rc=$?
+      (( rc == 125 )) && exit 0
+    else
+      record_action_result "$signal_rc"
+    fi
+  elif [[ "$signal" == INT ]] && (( ${WAITING_FOR_INPUT:-0} )); then
+    OP_CANCEL_COUNT=$((OP_CANCEL_COUNT+1))
+    exit 0
+  fi
+  exit "$signal_rc"
+}
+
+
 trap on_exit EXIT
-trap 'log_debug "[SIGNAL] INT alla riga $LINENO"; if (( ${WAITING_FOR_INPUT:-0} )); then OP_CANCEL_COUNT=$((OP_CANCEL_COUNT+1)); exit 0; fi; exit 130' INT
-trap 'log_debug "[SIGNAL] TERM alla riga $LINENO"; exit 143' TERM
+trap 'on_interrupt INT 130 "$LINENO"' INT
+trap 'on_interrupt TERM 143 "$LINENO"' TERM
 
 
 show_header() {
@@ -5043,7 +5142,7 @@ detect_recovery_mode
 log_debug "[START] version=$SCRIPT_VERSION dry_run=$DRY_RUN debug=$DEBUG_MODE recovery=$IN_RECOVERY user=$TARGET_USER storage=$([[ $TRANSIENT_STORAGE -eq 1 ]] && echo transient || echo persistent)"
 main_menu
 say
-ok "Uscita. Log: $LOG_FILE"
+info "Uscita. Log: $LOG_FILE"
 say "Debug: $DEBUG_LOG"
 say "Backup: $BACKUP_DIR"
 if (( REBOOT_REQUIRED )); then

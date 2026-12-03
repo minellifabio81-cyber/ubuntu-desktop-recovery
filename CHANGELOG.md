@@ -1,3 +1,10 @@
+## v0.3.8-rc6
+
+- Registra `PARTIAL` quando un intervento, compreso il piano consigliato, si interrompe dopo modifiche reali. Lo stato compare nei log e nel riepilogo e determina un codice di uscita non nullo.
+- Mantiene `CANCELLED` per i rifiuti prima di modifiche nello stesso intervento, compreso il DRY-RUN. Registra come `FAILED` gli errori tecnici e segnala le modifiche già applicate o da verificare.
+- Propaga il rifiuto e gli errori APT attraverso i menu, distingue gli exit `125` dei comandi esterni e salta le riparazioni APT quando la simulazione conferma che non c'è lavoro da eseguire.
+- Documenta gli esiti operativi e la copia separata dei dati prima delle riparazioni reali.
+
 ## Completamento VM Ubuntu 26.04.1 — 30 novembre 2026
 
 ## v0.3.8-rc5

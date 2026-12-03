@@ -11,8 +11,8 @@ target="$prefix/bin/ubuntu-recovery"
 [[ ! -L "$target" ]] || { echo "Destinazione symlink: rimozione annullata." >&2; exit 1; }
 if [[ ! -e "$target" ]]; then echo "Nessuna copia installata in questa home."; exit 0; fi
 [[ -f "$target" ]] || { echo "Destinazione non regolare: rimozione annullata." >&2; exit 1; }
-expected=dbc30e4f796317598ffba5f1f484cad8f2a8c158817aa9cd67d4fa06846acd7a
+expected=c11444a2e3424398813be56c60dd35177e081612d2811c57907e243badc2aa39
 actual=$(sha256sum -- "$target"); actual=${actual%% *}
-[[ $actual == "$expected" ]] || { echo "La copia è diversa dalla v0.3.8-rc5: rimozione annullata." >&2; exit 1; }
+[[ $actual == "$expected" ]] || { echo "La copia è diversa dalla v0.3.8-rc6: rimozione annullata." >&2; exit 1; }
 rm -- "$target"
 echo "Copia locale rimossa. Log e backup conservati."

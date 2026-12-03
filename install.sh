@@ -8,8 +8,8 @@ if (( $# )); then
 fi
 [[ $prefix == /* ]] || { echo "Il prefisso deve essere un percorso assoluto." >&2; exit 2; }
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-source_file="$base/ubuntu-desktop-recovery-v0.3.8-rc5.sh"
-expected=dbc30e4f796317598ffba5f1f484cad8f2a8c158817aa9cd67d4fa06846acd7a
+source_file="$base/ubuntu-desktop-recovery-v0.3.8-rc6.sh"
+expected=c11444a2e3424398813be56c60dd35177e081612d2811c57907e243badc2aa39
 [[ -f "$source_file" && ! -L "$source_file" ]] || { echo "Sorgente regolare richiesta." >&2; exit 1; }
 actual=$(sha256sum -- "$source_file"); actual=${actual%% *}
 [[ $actual == "$expected" ]] || { echo "Hash sorgente non valido: installazione annullata." >&2; exit 1; }

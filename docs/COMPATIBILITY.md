@@ -1,6 +1,6 @@
 # Compatibilità
 
-Il toolkit è destinato a Ubuntu e verifica `ID=ubuntu` all'avvio. Le versioni Ubuntu LTS provate in laboratorio sulla RC4 sono 22.04.5, 24.04.5 e 26.04.1, tutte x86-64. La matrice con le prove effettuate per ogni build è in [TESTING.md](TESTING.md).
+Il toolkit è destinato a Ubuntu e verifica `ID=ubuntu` all'avvio. Gli esiti operativi, APT e il rollback della home della RC6 sono stati verificati su Ubuntu 22.04.5, 24.04.5 e 26.04.1 LTS, tutte x86-64 in VM BIOS. La matrice con le prove effettuate per ogni build è in [TESTING.md](TESTING.md).
 
 Le riparazioni GRUB guidate sono state provate su RC4 in VM Ubuntu 26.04.1 x86-64. La prova grafica nativa della campagna riguarda LightDM con XFCE su X11. Le combinazioni desktop, firmware e hardware ulteriori restano fuori da quella prova nativa.
 

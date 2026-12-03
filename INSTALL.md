@@ -1,4 +1,4 @@
-# Installazione della v0.3.8-rc5
+# Installazione della v0.3.8-rc6
 
 ## Avvio dal file
 
@@ -6,7 +6,7 @@ Dalla cartella estratta:
 
 ```bash
 sha256sum -c SHA256SUMS
-bash ubuntu-desktop-recovery-v0.3.8-rc5.sh --dry-run --user "$(id -un)"
+bash ubuntu-desktop-recovery-v0.3.8-rc6.sh --dry-run --user "$(id -un)"
 ```
 
 In una shell di recovery già aperta come root, passa a `--user` il nome dell'account desktop. Il comando usa Bash e gli strumenti di sistema Ubuntu. L'installazione o l'aggiornamento dei pacchetti può richiedere rete o cache APT.

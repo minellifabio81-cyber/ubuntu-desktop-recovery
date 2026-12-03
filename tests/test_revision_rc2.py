@@ -1,7 +1,7 @@
 import os,re,subprocess,shlex
 from pathlib import Path
 import pytest
-CORE=Path(os.environ.get('TOOLKIT_UNDER_TEST',str(Path(__file__).resolve().parents[1]/'ubuntu-desktop-recovery-v0.3.8-rc5.sh')))
+CORE=Path(os.environ.get('TOOLKIT_UNDER_TEST',str(Path(__file__).resolve().parents[1]/'ubuntu-desktop-recovery-v0.3.8-rc6.sh')))
 def extract():
  out=[];active=False
  for l in CORE.read_text().splitlines():
@@ -45,11 +45,11 @@ def test_force_repair_failure_invalidates_prior_success(tmp_path):
 
 def test_final_audit_error_fails_repair(tmp_path):
  run(tmp_path,'''BASE_REPAIR_DONE=0
-dpkg(){ if [[ -e mutations ]];then return 2;fi;return 0; };apt-get(){ return 0; }
+dpkg(){ if [[ -e mutations ]];then return 2;fi;echo 'pending configuration'; };apt-get(){ return 0; }
 package_space_guard(){ return 0; };remount_rw_if_needed(){ return 0; }
 run_cmd(){ echo changed >>mutations;return 0; }
 ! repair_packages_base 1 || exit 1
-[[ $BASE_REPAIR_DONE == 0 ]]''')
+[[ -s mutations && $BASE_REPAIR_DONE == 0 ]]''')
 
 def test_guarded_apt_invalidates_cached_repair_on_failure(tmp_path):
  run(tmp_path,'''run_cmd(){ return 100; }
